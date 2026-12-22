@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1
+# Elastic Beanstalk / ECS-friendly image that builds Lee by Kart inside Docker.
+# Needs a large build host (several GB RAM). For CI-prebuilt images use
+# deploy/Dockerfile instead.
+FROM node:24-bookworm-slim AS deps
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs ./
+RUN pnpm install --frozen-lockfile
+
+FROM deps AS build
+WORKDIR /app
+COPY . .
+# Cap parallelism on smaller builders
+ENV BUILD_MAX_CPUS=2
+ENV NODE_ENV=production
+RUN pnpm build
+
+FROM node:24-bookworm-slim AS runner
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+ENV NODE_ENV=production
+ENV PORT=3000
+RUN corepack enable
+WORKDIR /app
+COPY --from=build /app /app
+EXPOSE 3000
+CMD ["pnpm", "start"]

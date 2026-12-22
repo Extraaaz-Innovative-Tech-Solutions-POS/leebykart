@@ -1,0 +1,34 @@
+# Lee by Kart seller network — Shopify public (unlisted) app.
+#
+# Replace YOUR_APP_DOMAIN with the production host (the value of
+# NEXT_PUBLIC_APP_URL without the scheme) and client_id with the app's API key
+# from the Partner Dashboard (the same value as SHOPIFY_API_KEY). Then run
+# `shopify app deploy` from this folder to push the URLs and compliance
+# webhooks. The per-shop webhooks (orders, uninstall, product delete) are
+# registered by the app after OAuth; only compliance topics live here.
+
+client_id = "SHOPIFY_API_KEY"
+name = "Lee by Kart"
+handle = "lee-by-kart"
+application_url = "https://YOUR_APP_DOMAIN/api/extraaaz/shopify/launch"
+embedded = false
+
+[access_scopes]
+# Keep in step with SHOPIFY_SCOPES in lib/extraaaz/stores/shopify.ts.
+scopes = "read_products,write_products,read_orders,read_inventory,write_inventory,read_locations,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_fulfillments,write_fulfillments"
+
+[auth]
+redirect_urls = ["https://YOUR_APP_DOMAIN/api/extraaaz/shopify/callback"]
+
+[webhooks]
+api_version = "2025-07"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+  uri = "https://YOUR_APP_DOMAIN/api/extraaaz/webhooks/shopify"
+
+[pos]
+embedded = false
+
+[build]
+include_config_on_deploy = true

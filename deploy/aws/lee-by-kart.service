@@ -1,0 +1,19 @@
+[Unit]
+Description=Lee by Kart (Next.js)
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/home/ec2-user/lee-by-kart
+EnvironmentFile=/home/ec2-user/lee-by-kart/.env
+Environment=NODE_ENV=production
+Environment=PORT=3000
+ExecStart=/usr/bin/pnpm start
+Restart=always
+RestartSec=5
+# Raise if the host has more RAM available for sharp / Next
+# LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

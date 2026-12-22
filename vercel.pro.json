@@ -1,0 +1,33 @@
+{
+  "_comment": "Full cron schedules for Vercel Pro (minute/hourly). Copy over vercel.json when upgrading off Hobby.",
+  "crons": [
+    { "path": "/api/cron/email-deliveries", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/vendor-subscriptions", "schedule": "0 * * * *" },
+    { "path": "/api/cron/messaging-outbox", "schedule": "* * * * *" },
+    { "path": "/api/cron/messaging-escalations", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/boosts", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/carrier-shipments", "schedule": "* * * * *" },
+    { "path": "/api/cron/delivery-dispatch", "schedule": "* * * * *" },
+    { "path": "/api/cron/rider-documents", "schedule": "15 */6 * * *" },
+    { "path": "/api/cron/rider-pay-run", "schedule": "5 * * * *" },
+    { "path": "/api/cron/carrier-tracking", "schedule": "*/30 * * * *" },
+    { "path": "/api/cron/finance", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/orange-money-reconcile", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/mtn-momo-reconcile", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/preorders", "schedule": "0 4 * * *" },
+    { "path": "/api/cron/preorder-jobs", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/abandoned-checkouts", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/gateway-disputes", "schedule": "40 * * * *" },
+    { "path": "/api/cron/checkout-expiry", "schedule": "*/30 * * * *" },
+    { "path": "/api/cron/store-credit", "schedule": "20 * * * *" },
+    { "path": "/api/cron/account-emails", "schedule": "* * * * *" },
+    { "path": "/api/cron/blog-notifications", "schedule": "* * * * *" },
+    { "path": "/api/cron/meta-catalog", "schedule": "* * * * *" },
+    { "path": "/api/cron/vendor-payouts", "schedule": "30 2 * * *" },
+    { "path": "/api/cron/affiliate-payouts", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/affiliate-commission-digest", "schedule": "0 8 * * 1" },
+    { "path": "/api/cron/order-rewards", "schedule": "50 * * * *" },
+    { "path": "/api/cron/loyalty", "schedule": "5 * * * *" },
+    { "path": "/api/cron/extraaaz-network", "schedule": "*/10 * * * *" }
+  ]
+}
