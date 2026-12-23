@@ -1,0 +1,60 @@
+/*
+ * Kart UI: the seller app's design tokens (docs/ux/seller-app-blueprint.md).
+ * Scoped to `.kart` so the storefront and the dashboards keep their own
+ * palette; `data-kart-theme` on the same element picks the accent direction.
+ */
+
+@theme inline {
+  --color-kart-paper: var(--kart-paper);
+  --color-kart-surface: var(--kart-surface);
+  --color-kart-ink: var(--kart-ink);
+  --color-kart-ink-soft: var(--kart-ink-soft);
+  --color-kart-line: var(--kart-line);
+  --color-kart-accent: var(--kart-accent);
+  --color-kart-accent-soft: var(--kart-accent-soft);
+  --color-kart-on-accent: var(--kart-on-accent);
+  --color-kart-money: var(--kart-money);
+  --color-kart-money-soft: var(--kart-money-soft);
+  --color-kart-warn: var(--kart-warn);
+  --color-kart-warn-soft: var(--kart-warn-soft);
+  --color-kart-danger: var(--kart-danger);
+  --color-kart-danger-soft: var(--kart-danger-soft);
+  --shadow-kart: var(--kart-shadow);
+  --shadow-kart-lift: var(--kart-shadow-lift);
+}
+
+.kart {
+  --kart-paper: #f7f5f2;
+  --kart-surface: #ffffff;
+  --kart-ink: #16130f;
+  --kart-ink-soft: #6b645c;
+  --kart-line: #ebe6df;
+  --kart-accent: #f2610d;
+  --kart-accent-soft: #fff0e6;
+  --kart-on-accent: #ffffff;
+  --kart-money: #0e9f6e;
+  --kart-money-soft: #e3f6ee;
+  --kart-warn: #b45309;
+  --kart-warn-soft: #fef3c7;
+  --kart-danger: #dc2626;
+  --kart-danger-soft: #fee2e2;
+  --kart-shadow: 0 1px 2px rgb(22 19 15 / 0.04), 0 8px 24px -12px rgb(22 19 15 / 0.14);
+  --kart-shadow-lift: 0 2px 4px rgb(22 19 15 / 0.05), 0 18px 40px -16px rgb(22 19 15 / 0.28);
+
+  background-color: var(--kart-paper);
+  color: var(--kart-ink);
+  /* The shared ring and primary follow the accent inside the seller app. */
+  --ring: var(--kart-accent);
+  --primary: var(--kart-accent);
+  --primary-foreground: var(--kart-on-accent);
+}
+
+.kart[data-kart-theme="indigo"] {
+  --kart-accent: #4f46e5;
+  --kart-accent-soft: #eef0ff;
+}
+
+.kart[data-kart-theme="rani"] {
+  --kart-accent: #d61f69;
+  --kart-accent-soft: #fde8f1;
+}

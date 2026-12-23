@@ -5,6 +5,7 @@
  */
 @import "./fonts/storefront-faces.css";
 @import "tw-animate-css";
+@import "./kart-tokens.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -22,6 +22,7 @@ import { planForOrganisation, planRules } from "@/lib/extraaaz/commission-plans"
 import { vendorOrgPath } from "@/lib/extraaaz/organisations";
 import { DEFAULT_PRICE_FLOOR_MARKUP_BP, GST } from "@/lib/extraaaz/policy";
 import { allowedCategories, assertListingPrice, priceFloorPaise, PriceRuleError, visibleTo } from "@/lib/extraaaz/pricing";
+import { profitAt, suggestPrice } from "@/lib/extraaaz/ai-rules";
 import { scopeFilter } from "@/lib/extraaaz/tree";
 
 const toPaise = (major: number | null | undefined) => Math.round((major ?? 0) * 100);
@@ -56,8 +57,13 @@ async function requireSupplierOrPlatform(viewer: NetworkViewer, supplierVendorId
   throw new AuthorizationError("Only the supplier or the platform manages this catalogue item");
 }
 
-/** The rates a seller's sales split at: the plan on its branch, with each tier's own rate. */
-async function sellerRates(sellerVendorId: string, item: Pick<CatalogueItemRecord, "categoryIds" | "supplierVendorId" | "basePricePaise">) {
+type RatedItem = Pick<CatalogueItemRecord, "categoryIds" | "supplierVendorId" | "basePricePaise">;
+
+/**
+ * Everything about a seller's branch that its rates depend on, read once:
+ * `ratesFor` then prices any number of items without another query.
+ */
+async function sellerRateContext(sellerVendorId: string) {
   const seller = await vendorOrgPath(sellerVendorId);
   const orgs = seller.path.length
     ? await NetworkOrganisation.find({ _id: { $in: seller.path } })
@@ -67,19 +73,34 @@ async function sellerRates(sellerVendorId: string, item: Pick<CatalogueItemRecor
   const franchise = orgs.find((o) => o.kind === "franchise");
   const distributor = orgs.find((o) => o.kind === "distributor");
   const nearest = [...orgs].sort((a, b) => b.path.length - a.path.length)[0] ?? null;
-  const plan = await planForOrganisation(nearest);
-  const rates = resolveRates(
-    planRules(plan),
-    { linePaise: item.basePricePaise, categoryIds: item.categoryIds ?? [], supplierVendorId: item.supplierVendorId },
-    { franchiseRateBp: franchise?.rateBp ?? null, distributorRateBp: distributor?.rateBp ?? null },
-  );
+  const rules = planRules(await planForOrganisation(nearest));
   const chain = [...orgs].sort((a, b) => a.path.length - b.path.length).map((o) => o.catalogueCategoryIds ?? []);
   return {
-    rates: { ...rates, franchiseBp: franchise ? rates.franchiseBp : 0, distributorBp: distributor ? rates.distributorBp : 0 },
     path: seller.path,
     suspended: seller.suspended,
     categories: allowedCategories(chain),
+    ratesFor(item: RatedItem) {
+      const rates = resolveRates(
+        rules,
+        { linePaise: item.basePricePaise, categoryIds: item.categoryIds ?? [], supplierVendorId: item.supplierVendorId },
+        { franchiseRateBp: franchise?.rateBp ?? null, distributorRateBp: distributor?.rateBp ?? null },
+      );
+      return { ...rates, franchiseBp: franchise ? rates.franchiseBp : 0, distributorBp: distributor ? rates.distributorBp : 0 };
+    },
   };
+}
+
+/** The rates a seller's sales split at: the plan on its branch, with each tier's own rate. */
+async function sellerRates(sellerVendorId: string, item: RatedItem) {
+  const context = await sellerRateContext(sellerVendorId);
+  return { rates: context.ratesFor(item), path: context.path, suspended: context.suspended, categories: context.categories };
+}
+
+function floorForRates(item: Pick<CatalogueItemRecord, "floorPaise" | "basePricePaise" | "gstRateBp">, rates: ReturnType<typeof resolveRates>) {
+  return Math.max(
+    item.floorPaise,
+    priceFloorPaise({ basePricePaise: item.basePricePaise, gstRateBp: item.gstRateBp, markupBp: DEFAULT_PRICE_FLOOR_MARKUP_BP, rates }),
+  );
 }
 
 // ---------------------------------------------------------------- catalogue
@@ -152,7 +173,7 @@ async function pauseListingsUnderFloor(item: CatalogueItemRecord) {
   const listings = await NetworkListing.find({ catalogueItemId: item._id, status: "published" }).lean<ListingRecord[]>();
   for (const listing of listings) {
     const { rates } = await sellerRates(listing.sellerVendorId, item);
-    const floor = Math.max(item.floorPaise, priceFloorPaise({ basePricePaise: item.basePricePaise, gstRateBp: item.gstRateBp, markupBp: DEFAULT_PRICE_FLOOR_MARKUP_BP, rates }));
+    const floor = floorForRates(item, rates);
     if (listing.pricePaise < floor) {
       await NetworkListing.updateOne({ _id: listing._id }, { $set: { status: "paused" } });
       if (listing.storefrontProductId) await Product.updateOne({ _id: listing.storefrontProductId }, { $set: { status: "draft" } });
@@ -176,7 +197,23 @@ export interface CatalogueRow {
   categoryIds: string[];
   visibility: { mode: string; organisationIds: string[] };
   active: boolean;
-  listing?: { _id: string; pricePaise: number; status: string; storefront: boolean } | null;
+  addedAt: string | null;
+  listing?: {
+    _id: string;
+    pricePaise: number;
+    status: string;
+    storefront: boolean;
+    /** The storefront copy's slug, for the seller's share link. */
+    storefrontSlug: string | null;
+  } | null;
+  /** For a seller: their own lowest price, a suggested shelf price, and what each leaves them. */
+  seller?: {
+    floorPaise: number;
+    suggestedPricePaise: number;
+    earnAtSuggestedPaise: number | null;
+    earnAtListingPaise: number | null;
+    rates: ReturnType<typeof resolveRates>;
+  } | null;
 }
 
 /** What the viewer may see and list (FR-8). A seller sees its own floor and listing beside each item. */
@@ -190,12 +227,12 @@ export async function listCatalogue(viewer: NetworkViewer, filters: { search?: s
   let path: string[] = [];
   let categories: Set<string> | null = null;
   let sellerId: string | null = null;
+  let sellerContext: Awaited<ReturnType<typeof sellerRateContext>> | null = null;
   if (viewer.scope.level === "vendor" && viewer.scope.vendorKind === "seller") {
     sellerId = viewer.scope.vendorId;
-    const seller = await vendorOrgPath(sellerId);
-    path = seller.path;
-    const orgs = await NetworkOrganisation.find({ _id: { $in: path } }).select("path catalogueCategoryIds").lean<OrganisationRecord[]>();
-    categories = allowedCategories(orgs.sort((a, b) => a.path.length - b.path.length).map((o) => o.catalogueCategoryIds ?? []));
+    sellerContext = await sellerRateContext(sellerId);
+    path = sellerContext.path;
+    categories = sellerContext.categories;
   } else if (viewer.scope.level === "organisation" && viewer.organisation) {
     path = [...viewer.organisation.path.map(String), String(viewer.organisation._id)];
   }
@@ -218,7 +255,30 @@ export async function listCatalogue(viewer: NetworkViewer, filters: { search?: s
     ? await NetworkListing.find({ sellerVendorId: sellerId, catalogueItemId: { $in: visible.map((i) => i._id) } }).lean<ListingRecord[]>()
     : [];
   const listingByItem = new Map(listings.map((l) => [String(l.catalogueItemId), l]));
+  const copyIds = listings.map((l) => l.storefrontProductId).filter(Boolean);
+  const copies = copyIds.length
+    ? await Product.find({ _id: { $in: copyIds } }).select("slug").lean<Array<{ _id: Types.ObjectId; slug?: string }>>()
+    : [];
+  const slugByCopy = new Map(copies.map((c) => [String(c._id), c.slug ?? null]));
   const search = filters.search?.toLowerCase().trim();
+
+  const sellerTerms = (item: CatalogueItemRecord, listing: ListingRecord | undefined): CatalogueRow["seller"] => {
+    if (!sellerContext) return null;
+    const rates = sellerContext.ratesFor(item);
+    const floorPaise = floorForRates(item, rates);
+    const suggestedPricePaise = suggestPrice({ floorPaise, ceilingPaise: item.ceilingPaise, recentPricesPaise: [] }).pricePaise;
+    const earn = (pricePaise: number) => {
+      const profit = profitAt({ pricePaise, basePricePaise: item.basePricePaise, gstRateBp: item.gstRateBp, rates, hasFranchise: true, hasDistributor: true });
+      return profit.ok ? profit.sellerPaise : null;
+    };
+    return {
+      floorPaise,
+      suggestedPricePaise,
+      earnAtSuggestedPaise: earn(suggestedPricePaise),
+      earnAtListingPaise: listing ? earn(listing.pricePaise) : null,
+      rates,
+    };
+  };
 
   return visible
     .map((item) => {
@@ -240,9 +300,17 @@ export async function listCatalogue(viewer: NetworkViewer, filters: { search?: s
         categoryIds: (item.categoryIds ?? []).map(String),
         visibility: { mode: item.visibility?.mode ?? "all", organisationIds: (item.visibility?.organisationIds ?? []).map(String) },
         active: item.active ?? true,
+        addedAt: (item as { createdAt?: Date }).createdAt?.toISOString() ?? null,
         listing: listing
-          ? { _id: String(listing._id), pricePaise: listing.pricePaise, status: listing.status ?? "draft", storefront: Boolean(listing.channels?.storefront) }
+          ? {
+              _id: String(listing._id),
+              pricePaise: listing.pricePaise,
+              status: listing.status ?? "draft",
+              storefront: Boolean(listing.channels?.storefront),
+              storefrontSlug: listing.storefrontProductId ? (slugByCopy.get(String(listing.storefrontProductId)) ?? null) : null,
+            }
           : null,
+        seller: sellerTerms(item, listing),
       };
     })
     .filter((row) => !search || row.name.toLowerCase().includes(search) || (row.sku ?? "").toLowerCase().includes(search));
@@ -274,11 +342,7 @@ export interface ListingInput {
 /** The floor that applies to this seller for this item. */
 export async function sellerFloor(sellerVendorId: string, item: CatalogueItemRecord) {
   const seller = await sellerRates(sellerVendorId, item);
-  const floor = Math.max(
-    item.floorPaise,
-    priceFloorPaise({ basePricePaise: item.basePricePaise, gstRateBp: item.gstRateBp, markupBp: DEFAULT_PRICE_FLOOR_MARKUP_BP, rates: seller.rates }),
-  );
-  return { floor, ...seller };
+  return { floor: floorForRates(item, seller.rates), ...seller };
 }
 
 /** A seller lists, reprices, publishes or pauses an item. Publishing under the floor is refused (FR-9). */
