@@ -4,6 +4,7 @@ import { successResponse } from "@/lib/api/response";
 import { resolveNetworkViewer } from "@/lib/extraaaz/access";
 import { brandForOrganisation, organisationForHost } from "@/lib/extraaaz/branding";
 import { NetworkOrganisation } from "@/models/network/organisation.model";
+import { Vendor } from "@/models/vendor.model";
 
 /** Who the caller is in the network, every organisation they belong to, and the brand they see. */
 export const GET = withApi(
@@ -26,9 +27,15 @@ export const GET = withApi(
             : hostOrg
               ? String(hostOrg._id)
               : null;
+      const vendor =
+        viewer.scope.level === "vendor"
+          ? await Vendor.findById(viewer.scope.vendorId).select("storeName logo").lean<{ storeName?: string; logo?: string }>()
+          : null;
       return successResponse({
         member: true,
         scope: viewer.scope,
+        vendor: vendor ? { storeName: vendor.storeName ?? "", logo: vendor.logo ?? null } : null,
+        userName: session.user.name ?? null,
         memberRole: viewer.memberRole ?? null,
         organisation: viewer.organisation
           ? {
